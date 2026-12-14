@@ -1,0 +1,172 @@
+
+#include <SPI.h>
+#include <MFRC522.h>
+
+// ---------------- PIN CONFIGURATION ----------------
+
+#define RFID_SS_PIN  5
+#define RFID_RST_PIN 22
+
+#define RED_LED      25
+#define GREEN_LED    26
+
+MFRC522 rfid(RFID_SS_PIN, RFID_RST_PIN);
+
+// ---------------- EQUIPMENT DATABASE ----------------
+
+struct Equipment {
+  const char* uid;
+  const char* id;
+  const char* name;
+  bool issued;
+};
+
+Equipment equipment[] = {
+  {"A1B2C3D4", "MM001", "Digital Multimeter", false},
+  {"11223344", "OSC001", "Oscilloscope", false},
+  {"55667788", "PS001", "Power Supply", false}
+};
+
+const int equipmentCount =
+  sizeof(equipment) / sizeof(equipment[0]);
+
+// ---------------- LED CONTROL ----------------
+
+void showStatus(bool issued) {
+
+  digitalWrite(RED_LED, issued ? HIGH : LOW);
+  digitalWrite(GREEN_LED, issued ? LOW : HIGH);
+
+  delay(1000);
+
+  digitalWrite(RED_LED, LOW);
+  digitalWrite(GREEN_LED, LOW);
+}
+
+// ---------------- RFID UID READER ----------------
+
+String readUID() {
+
+  String uid = "";
+
+  for (byte i = 0; i < rfid.uid.size; i++) {
+
+    if (rfid.uid.uidByte[i] < 0x10) {
+      uid += "0";
+    }
+
+    uid += String(rfid.uid.uidByte[i], HEX);
+  }
+
+  uid.toUpperCase();
+
+  return uid;
+}
+
+// ---------------- EQUIPMENT PROCESSING ----------------
+
+void processRFID(String scannedUID) {
+
+  bool found = false;
+
+  for (int i = 0; i < equipmentCount; i++) {
+
+    if (scannedUID == equipment[i].uid) {
+
+      found = true;
+
+      Serial.println("\n------------------------------");
+      Serial.println("       LABASSIST KIOT");
+      Serial.println("------------------------------");
+
+      Serial.print("Equipment ID: ");
+      Serial.println(equipment[i].id);
+
+      Serial.print("Equipment: ");
+      Serial.println(equipment[i].name);
+
+      if (!equipment[i].issued) {
+
+        equipment[i].issued = true;
+
+        Serial.println("STATUS: EQUIPMENT ISSUED");
+
+        showStatus(true);
+
+      } else {
+
+        equipment[i].issued = false;
+
+        Serial.println("STATUS: EQUIPMENT RETURNED");
+
+        showStatus(false);
+      }
+
+      Serial.println("------------------------------\n");
+
+      break;
+    }
+  }
+
+  if (!found) {
+
+    Serial.println("\n[WARNING] UNKNOWN RFID CARD");
+    Serial.print("Scanned UID: ");
+    Serial.println(scannedUID);
+
+    digitalWrite(RED_LED, HIGH);
+    delay(500);
+    digitalWrite(RED_LED, LOW);
+  }
+}
+
+// ---------------- SETUP ----------------
+
+void setup() {
+
+  Serial.begin(115200);
+
+  pinMode(RED_LED, OUTPUT);
+  pinMode(GREEN_LED, OUTPUT);
+
+  digitalWrite(RED_LED, LOW);
+  digitalWrite(GREEN_LED, LOW);
+
+  SPI.begin(18, 19, 23, RFID_SS_PIN);
+
+  rfid.PCD_Init();
+
+  Serial.println("\n================================");
+  Serial.println("      LABASSIST KIOT");
+  Serial.println("  RFID EQUIPMENT MANAGEMENT");
+  Serial.println("================================");
+
+  Serial.println("ESP32 INITIALIZED");
+  Serial.println("RC522 RFID READER READY");
+  Serial.println("Waiting for RFID card...");
+}
+
+// ---------------- MAIN LOOP ----------------
+
+void loop() {
+
+  if (!rfid.PICC_IsNewCardPresent()) {
+    return;
+  }
+
+  if (!rfid.PICC_ReadCardSerial()) {
+    return;
+  }
+
+  String scannedUID = readUID();
+
+  Serial.print("\nRFID Detected: ");
+  Serial.println(scannedUID);
+
+  processRFID(scannedUID);
+
+  rfid.PICC_HaltA();
+  rfid.PCD_StopCrypto1();
+
+  delay(500);
+}
